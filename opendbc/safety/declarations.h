@@ -352,6 +352,7 @@ typedef struct {
   bool volkswagen_stock_aeb;
   bool volkswagen_set_button_prev;
   bool volkswagen_resume_button_prev;
+  bool volkswagen_main_button_prev;
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
 
