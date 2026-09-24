@@ -19,6 +19,9 @@
 #define MSG_AWV_03           0xDBU
 #define MSG_MEB_AWV_01       0x16A954ADU
 #define MSG_STRUKTUREN_01    0x24FU
+#define MSG_PSD_04           0x462U   // TX, predictive street data: road segment (lane count), for the cluster
+#define MSG_PSD_05           0x463U   // TX, predictive street data: position on segment
+#define MSG_PSD_06           0x464U   // TX, predictive street data: system info
 
 // ACC_18.ACC_Anforderung_HMS, the states openpilot is allowed to request
 #define VOLKSWAGEN_MEB_HMS_KEINE_ANFORDERUNG   0U
@@ -121,7 +124,10 @@ static uint32_t volkswagen_meb_alt_crc_compute(const CANPacket_t *msg) {
   VOLKSWAGEN_MEB_COMMON_TX_MSGS \
   {MSG_ACC_19, 0, 48, .check_relay = true}, \
   {MSG_ACC_18, 0, 32, .check_relay = true}, \
-  {MSG_TA_01, 0, 8, .check_relay = true},
+  {MSG_TA_01, 0, 8, .check_relay = true}, \
+  {MSG_PSD_04, 2, 8, .check_relay = false}, \
+  {MSG_PSD_05, 2, 8, .check_relay = false}, \
+  {MSG_PSD_06, 2, 8, .check_relay = false},
 
 static safety_config volkswagen_meb_init(uint16_t param) {
   static const CanMsg VOLKSWAGEN_MEB_STOCK_TX_MSGS[] = {
