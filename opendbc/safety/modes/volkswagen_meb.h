@@ -103,9 +103,15 @@ static uint32_t volkswagen_meb_alt_crc_compute(const CANPacket_t *msg) {
 #define VOLKSWAGEN_MEB_RADAR_RX_CHECK \
   {.msg = {{MSG_AWV_03, 2, 48, 1U, .max_counter = 15U, .ignore_frequency_check = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
 
+// The camera's HCA_03 and LDW_02 are forwarded to the car only while openpilot is not sending its own,
+// so that stock Lane Assist and Side Assist keep steering and drawing lanes when openpilot is not steering.
+// openpilot sends HCA_03 every 20 ms and LDW_02 every 100 ms whenever it wants them.
+#define VOLKSWAGEN_MEB_HCA_HANDOVER_US  50000U
+#define VOLKSWAGEN_MEB_LDW_HANDOVER_US  250000U
+
 #define VOLKSWAGEN_MEB_COMMON_TX_MSGS \
-  {MSG_HCA_03, 0, 24, .check_relay = true}, \
-  {MSG_LDW_02, 0, 8, .check_relay = true}, \
+  {MSG_HCA_03, 0, 24, .check_relay = true, .disable_static_blocking = true}, \
+  {MSG_LDW_02, 0, 8, .check_relay = true, .disable_static_blocking = true}, \
   {MSG_EA_01, 0, 8, .check_relay = false}, \
   {MSG_EA_02, 0, 8, .check_relay = true}, \
   {MSG_KLR_01, 0, 8, .check_relay = false}, \
@@ -343,13 +349,41 @@ static bool volkswagen_meb_tx_hook(const CANPacket_t *msg) {
     tx = false;
   }
 
+  if (tx && (msg->addr == MSG_HCA_03)) {
+    safety.volkswagen_meb_hca_sent = true;
+    safety.volkswagen_meb_hca_sent_ts = microsecond_timer_get();
+  }
+  if (tx && (msg->addr == MSG_LDW_02)) {
+    safety.volkswagen_meb_ldw_sent = true;
+    safety.volkswagen_meb_ldw_sent_ts = microsecond_timer_get();
+  }
+
   return tx;
+}
+
+static bool volkswagen_meb_fwd_hook(int bus_num, int addr) {
+  bool block_msg = false;
+
+  if (bus_num == 2) {
+    const uint32_t ts = microsecond_timer_get();
+    if (addr == (int)MSG_HCA_03) {
+      block_msg = safety.volkswagen_meb_hca_sent &&
+                  (safety_get_ts_elapsed(ts, safety.volkswagen_meb_hca_sent_ts) < VOLKSWAGEN_MEB_HCA_HANDOVER_US);
+    }
+    if (addr == (int)MSG_LDW_02) {
+      block_msg = safety.volkswagen_meb_ldw_sent &&
+                  (safety_get_ts_elapsed(ts, safety.volkswagen_meb_ldw_sent_ts) < VOLKSWAGEN_MEB_LDW_HANDOVER_US);
+    }
+  }
+
+  return block_msg;
 }
 
 static const safety_hooks volkswagen_meb_hooks = {
   .init = volkswagen_meb_init,
   .rx = volkswagen_meb_rx_hook,
   .tx = volkswagen_meb_tx_hook,
+  .fwd = volkswagen_meb_fwd_hook,
   .get_counter = volkswagen_mxb_get_counter,
   .get_checksum = volkswagen_mxb_get_checksum,
   .compute_checksum = volkswagen_meb_alt_crc_compute,
