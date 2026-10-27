@@ -357,6 +357,7 @@ typedef struct {
   uint32_t volkswagen_meb_hca_sent_ts;
   bool volkswagen_meb_ldw_sent;
   uint32_t volkswagen_meb_ldw_sent_ts;
+  bool volkswagen_meb_travel_assist_button_prev;
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
 
