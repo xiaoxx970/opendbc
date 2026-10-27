@@ -127,7 +127,8 @@ static uint32_t volkswagen_meb_alt_crc_compute(const CANPacket_t *msg) {
   {MSG_TA_01, 0, 8, .check_relay = true}, \
   {MSG_PSD_04, 2, 8, .check_relay = false}, \
   {MSG_PSD_05, 2, 8, .check_relay = false}, \
-  {MSG_PSD_06, 2, 8, .check_relay = false},
+  {MSG_PSD_06, 2, 8, .check_relay = false}, \
+  {MSG_GRA_ACC_01, 2, 8, .check_relay = false},
 
 static safety_config volkswagen_meb_init(uint16_t param) {
   static const CanMsg VOLKSWAGEN_MEB_STOCK_TX_MSGS[] = {
@@ -230,10 +231,24 @@ static void volkswagen_meb_rx_hook(const CANPacket_t *msg) {
   }
 
   if (msg_matches(msg, MSG_GRA_ACC_01, 0U)) {
+    // If using openpilot longitudinal, enter controls on rising edge of Set, Resume or Travel Assist with main switch on.
+    // The radar's own ACC engages on the press and faults when TSK does not follow it within 0.4 s.
     // Signal: GRA_ACC_01.GRA_Tip_Setzen
     // Signal: GRA_ACC_01.GRA_Tip_Wiederaufnahme
+    // Signal: GRA_ACC_01.GRA_TravelAssist
     if (safety_setup.volkswagen_longitudinal) {
-      volkswagen_set_resume_check(GET_BIT(msg, 16U), GET_BIT(msg, 19U));
+      bool set_button = GET_BIT(msg, 16U);
+      bool resume_button = GET_BIT(msg, 19U);
+      bool travel_assist_button = GET_BIT(msg, 30U);
+      bool pressed = (set_button && !safety.volkswagen_set_button_prev) ||
+                     (resume_button && !safety.volkswagen_resume_button_prev) ||
+                     (travel_assist_button && !safety.volkswagen_meb_travel_assist_button_prev);
+      if (pressed && safety.acc_main_on) {
+        enter_controls();
+      }
+      safety.volkswagen_set_button_prev = set_button;
+      safety.volkswagen_resume_button_prev = resume_button;
+      safety.volkswagen_meb_travel_assist_button_prev = travel_assist_button;
     }
 
     // Always exit controls on rising edge of Cancel
@@ -345,8 +360,10 @@ static bool volkswagen_meb_tx_hook(const CANPacket_t *msg) {
     tx = !curvature_violation;
   }
 
-  // Stock ACC: permit cancel but never set or resume while controls are off.
-  if ((msg->addr == MSG_GRA_ACC_01) && !safety.controls_allowed && ((msg->data[2] & 0x9U) != 0U)) {
+  // Stock ACC: permit cancel but never set or resume while controls are off. Under openpilot longitudinal the buttons
+  // only go to the radar, to cancel its own ACC when openpilot did not engage with it: never Set or Resume.
+  if ((msg->addr == MSG_GRA_ACC_01) && (!safety.controls_allowed || safety_setup.volkswagen_longitudinal) &&
+      ((msg->data[2] & 0x9U) != 0U)) {
     tx = false;
   }
 
