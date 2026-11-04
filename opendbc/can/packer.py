@@ -9,6 +9,7 @@ class CANPacker:
   def __init__(self, dbc_name: str):
     self.dbc = DBC(dbc_name)
     self.counters: dict[int, int] = {}
+    self.special: dict[int, tuple[list[Signal], list[Signal]]] = {}  # (counter, checksum signals) per address, found once
 
   def pack(self, address: int, values: Mapping[str, float]) -> bytearray:
     msg = self.dbc.addr_to_msg.get(address)
@@ -28,8 +29,14 @@ class CANPacker:
       set_value(dat, sig, ival)
       if sig.type == SignalType.COUNTER or sig.name == "COUNTER":
         counter_set = True
-    # a counter may be split across signals
-    counter_sigs = [s for s in msg.sigs.values() if s.type == SignalType.COUNTER or s.name == "COUNTER"]
+    special = self.special.get(address)
+    if special is None:
+      # a counter may be split across signals
+      special = self.special[address] = (
+        [s for s in msg.sigs.values() if s.type == SignalType.COUNTER or s.name == "COUNTER"],
+        [s for s in msg.sigs.values() if s.calc_checksum],
+      )
+    counter_sigs, checksum_sigs = special
     if counter_set:
       self.counters[address] = sum(s.get_raw_value(dat) << s.counter_shift for s in counter_sigs)
     elif counter_sigs:
@@ -37,10 +44,9 @@ class CANPacker:
       for sig in counter_sigs:
         set_value(dat, sig, counter >> sig.counter_shift)
       self.counters[address] = (counter + 1) % (counter_sigs[0].max_counter + 1)
-    for sig in msg.sigs.values():
-      if sig.calc_checksum:
-        checksum = sig.calc_checksum(address, sig, dat)
-        set_value(dat, sig, checksum)
+    for sig in checksum_sigs:
+      checksum = sig.calc_checksum(address, sig, dat)
+      set_value(dat, sig, checksum)
     return dat
 
   def make_can_msg(self, name_or_addr, bus: int, values: Mapping[str, float]):
