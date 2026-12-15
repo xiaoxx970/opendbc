@@ -467,3 +467,38 @@ class TestMebLongStateMachine(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestMqbEvoStopDistance(unittest.TestCase):
+  def test_rolls_out_what_the_speed_carries(self):
+    # 0.9 km/h: what is left at 0.3 m/s^2, about 0.1 m, not a fixed 0.5 m the ESP would roll on idle creep
+    self.assertAlmostEqual(mebcan.mqb_evo_stop_distance(0.9), (0.25 ** 2) / (2 * mebcan.MQB_EVO_STOP_DECEL), places=3)
+    self.assertAlmostEqual(mebcan.mqb_evo_stop_distance(2.0), (2.0 / 3.6) ** 2 / (2 * mebcan.MQB_EVO_STOP_DECEL), places=6)
+
+  def test_limits(self):
+    # 0 brakes hard on MQB Evo; the stock radar's 1.06 m at most
+    for speed in (0., -1., 0.3):
+      self.assertEqual(mebcan.mqb_evo_stop_distance(speed), mebcan.MQB_EVO_STOP_DISTANCE_MIN)
+    self.assertEqual(mebcan.mqb_evo_stop_distance(20.), mebcan.MQB_EVO_STOP_DISTANCE_MAX)
+    speeds = [i * 0.1 for i in range(100)]
+    distances = [mebcan.mqb_evo_stop_distance(v) for v in speeds]
+    self.assertEqual(distances, sorted(distances))
+
+  def test_sent_while_braking_to_stop_only(self):
+    class Recorder:
+      def __init__(self):
+        self.sent = {}
+
+      def make_can_msg(self, name, bus, values):
+        self.sent[name] = dict(values)
+        return name, b"", bus
+
+    for platform, expected in ((CAR.VOLKSWAGEN_GOLF_MK8, mebcan.mqb_evo_stop_distance(0.9)), (CAR.VOLKSWAGEN_ID3_MK1, 0.)):
+      CP = SimpleNamespace(carFingerprint=platform, flags=platform.config.flags)
+      for braking_to_stop, want in ((True, expected), (False, 20.46)):
+        with self.subTest(platform=platform, braking_to_stop=braking_to_stop):
+          packer = Recorder()
+          mebcan.create_acc_accel_control(packer, 0, CP, 0, True, 4.0, 4.0, 0., 0., -0.5, mebcan.ACC_CTRL_ACTIVE,
+                                          mebcan.ACC_HMS_HOLD if braking_to_stop else mebcan.ACC_HMS_NO_REQUEST,
+                                          braking_to_stop, False, False, 0.9, False)
+          self.assertAlmostEqual(packer.sent['ACC_18']['ACC_Anhalteweg'], want, places=6)
