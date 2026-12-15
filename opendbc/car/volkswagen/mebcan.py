@@ -342,6 +342,21 @@ class SunnypilotMebLongStateMachine(MebLongStateMachine):
     return accel, acc_status, acc_hold_type, braking_to_stop, leaving_standstill, held
 
 
+# MQB Evo: the stopping distance sent with ACC_Anhalten, as far as the car rolls at MQB_EVO_STOP_DECEL from its speed. The ESP
+# stops the car over the distance it is given: a fixed 0.5 m handed over at 0.9 km/h (0.25 m/s, 0.1 m left at the planner's
+# -0.3 m/s^2) made it let go of the brake and roll the rest on idle creep, a +0.45 m/s^2 push at 1 km/h behind a stopped lead
+# (2026-12-15 route 2e5). 0 brakes hard on MQB Evo, so never below MQB_EVO_STOP_DISTANCE_MIN; never above the stock radar's
+# 1.06 m.
+MQB_EVO_STOP_DECEL = 0.3  # m/s^2
+MQB_EVO_STOP_DISTANCE_MIN = 0.1  # m
+MQB_EVO_STOP_DISTANCE_MAX = 1.06  # m
+
+
+def mqb_evo_stop_distance(speed_kph: float) -> float:
+  v = max(speed_kph, 0.) * CV.KPH_TO_MS
+  return min(max(v ** 2 / (2 * MQB_EVO_STOP_DECEL), MQB_EVO_STOP_DISTANCE_MIN), MQB_EVO_STOP_DISTANCE_MAX)
+
+
 def create_acc_accel_control(packer, bus, CP, acc_type, acc_enabled, upper_jerk, lower_jerk, upper_control_limit, lower_control_limit,
                              accel, acc_control, acc_hold_type, braking_to_stop, leaving_standstill, held, speed,
                              travel_assist_available, start_stop_info=None, travel_assist_notify=(False, False),
@@ -357,7 +372,7 @@ def create_acc_accel_control(packer, bus, CP, acc_type, acc_enabled, upper_jerk,
   commands = []
 
   # ACC_Anhalteweg: when stopping: MEB: values <> 0 the car can execute a hard brake probably if target is too close, MQBEvo: value 0 results in hard brake
-  terminal_rollout = 0.5 if CP.flags & VolkswagenFlags.MQB_EVO else 0
+  terminal_rollout = mqb_evo_stop_distance(speed) if CP.flags & VolkswagenFlags.MQB_EVO else 0
 
   full_stop_no_start = held and not leaving_standstill
 
